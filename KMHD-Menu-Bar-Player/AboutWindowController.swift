@@ -29,7 +29,8 @@ class AboutWindowController {
         nameLabel.font = NSFont.boldSystemFont(ofSize: 18)
         nameLabel.alignment = .center
 
-        let versionLabel = NSTextField(labelWithString: "Version \(version)")
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        let versionLabel = NSTextField(labelWithString: build.isEmpty ? "Version \(version)" : "Version \(version) (build \(build))")
         versionLabel.font = NSFont.systemFont(ofSize: 13)
         versionLabel.textColor = .secondaryLabelColor
         versionLabel.alignment = .center

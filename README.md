@@ -4,7 +4,7 @@ A lightweight macOS menu bar app that streams [KMHD Jazz Radio](https://www.kmhd
 
 ![macOS](https://img.shields.io/badge/macOS-13.0%2B-blue)
 ![Swift](https://img.shields.io/badge/Swift-5-orange)
-![Version](https://img.shields.io/badge/version-2.3-green)
+![Version](https://img.shields.io/badge/version-2.4-green)
 
 ## Install
 
@@ -29,8 +29,8 @@ Requires macOS 13.0 (Ventura) or later.
   - What's playing now, and the last few tracks from the KMHD playlist
   - Play/Pause and volume
   - **Full Playlist on KMHD.org**
-  - **Settings** — a submenu with the menu bar icon, track name in the menu bar, open at login, automatic updates and the version
-  - **Check for Updates…**, **About**, **Quit**
+  - **Settings** — a submenu with the menu bar icon, track name in the menu bar, open at login, updates (check now or automatically), the version and About
+  - **Quit**
 - Your keyboard's play/pause key, AirPods and Control Center's Now Playing control it too.
 
 ## Features

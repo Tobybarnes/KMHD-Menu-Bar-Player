@@ -115,11 +115,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         menu.addItem(settingsMenuItem())
-        menu.addItem(updateMenuItem())
-
-        let aboutItem = NSMenuItem(title: "About KMHD.menu", action: #selector(showAboutWindow), keyEquivalent: "")
-        aboutItem.target = self
-        menu.addItem(aboutItem)
 
         menu.addItem(.separator())
 
@@ -135,8 +130,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let useLogo = defaults.bool(forKey: "useCustomIcon")
         let submenu = NSMenu()
 
-        submenu.addItem(headerItem("Menu Bar Icon"))
-        let radioIcon = NSMenuItem(title: "Radio", action: #selector(chooseRadioIcon), keyEquivalent: "")
+        submenu.addItem(headerItem("Menu Bar"))
+        let radioIcon = NSMenuItem(title: "Radio Icon", action: #selector(chooseRadioIcon), keyEquivalent: "")
         radioIcon.image = StatusIcon.image(useLogo: false, playing: false)
         radioIcon.state = useLogo ? .off : .on
         let logoIcon = NSMenuItem(title: "KMHD Logo", action: #selector(chooseLogoIcon), keyEquivalent: "")
@@ -150,13 +145,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         submenu.addItem(trackName)
         submenu.addItem(.separator())
 
+        submenu.addItem(headerItem("General"))
         // Read from macOS each time, so it matches System Settings → Login Items.
         let login = NSMenuItem(title: "Open at Login", action: #selector(toggleOpenAtLogin), keyEquivalent: "")
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        let autoUpdate = NSMenuItem(title: "Check for Updates Automatically", action: #selector(toggleAutoUpdate), keyEquivalent: "")
-        autoUpdate.state = UpdateChecker.shared.checksAutomatically ? .on : .off
-
         submenu.addItem(login)
+        submenu.addItem(.separator())
+
+        submenu.addItem(headerItem("Updates"))
+        submenu.addItem(updateMenuItem())
+        let autoUpdate = NSMenuItem(title: "Check Automatically", action: #selector(toggleAutoUpdate), keyEquivalent: "")
+        autoUpdate.state = UpdateChecker.shared.checksAutomatically ? .on : .off
         submenu.addItem(autoUpdate)
         submenu.addItem(.separator())
 
@@ -165,16 +164,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let versionItem = NSMenuItem(title: "Version \(version)", action: nil, keyEquivalent: "")
         versionItem.isEnabled = false
         submenu.addItem(versionItem)
+        submenu.addItem(NSMenuItem(title: "About KMHD.menu", action: #selector(showAboutWindow), keyEquivalent: ""))
 
         for item in submenu.items where item.action != nil { item.target = self }
 
-        let item = NSMenuItem(title: "Settings", action: nil, keyEquivalent: "")
-        item.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+        // An update waiting to install is the one thing worth flagging from the top level.
+        let updateReady = UpdateChecker.shared.availableRelease != nil
+        let item = NSMenuItem(title: updateReady ? "Settings — Update Available" : "Settings", action: nil, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: updateReady ? "gearshape.fill" : "gearshape", accessibilityDescription: nil)
         item.submenu = submenu
         return item
     }
 
-    /// Shows what the updater is doing, since there's no Settings window to show it in.
+    /// Shows what the updater is doing, inside Settings → Updates.
     private func updateMenuItem() -> NSMenuItem {
         let item = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         item.target = self
