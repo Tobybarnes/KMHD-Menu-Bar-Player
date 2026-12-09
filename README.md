@@ -29,7 +29,7 @@ Requires macOS 13.0 (Ventura) or later.
   - What's playing now, and the last few tracks from the KMHD playlist
   - Play/Pause and volume
   - **Full Playlist on KMHD.org**
-  - **Settings** — a submenu with the menu bar icon, track name in the menu bar, open at login, updates (check now or automatically), the version and About
+  - **Settings** — a submenu grouped into Menu Bar (icon, track name, left-click opens menu), Playback (⌥⌘K shortcut, sleep timer, track notifications, where earlier tracks open), General (open at login, start playing when opened), Updates, the version and About
   - **Quit**
 - Your keyboard's play/pause key, AirPods and Control Center's Now Playing control it too.
 

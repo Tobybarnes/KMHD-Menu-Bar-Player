@@ -1,9 +1,11 @@
+import Carbon.HIToolbox
 import Cocoa
 import MediaPlayer
 import Network
 import ServiceManagement
+import UserNotifications
 
-class AppDelegate: NSObject, NSApplicationDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
     private let radio = RadioPlayer()
@@ -13,6 +15,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var pathMonitor: NWPathMonitor?
     private var networkWasDown = false
     private var wasPlaying = false
+    private var sleepTimer: Timer?
+    private var sleepEnds: Date?
+    private var lastNotifiedTrack: Track?
+    private lazy var hotKey = GlobalHotKey { [weak self] in self?.radio.toggle() }
+
+    private let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.timeStyle = .short
+        formatter.dateStyle = .none
+        return formatter
+    }()
 
     private lazy var aboutController = AboutWindowController()
 
@@ -33,6 +46,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         radio.onStateChange = { [weak self] in self?.playbackChanged() }
 
         setupRemoteCommands()
+        UNUserNotificationCenter.current().delegate = self
+        if UserDefaults.standard.bool(forKey: "globalShortcut") { hotKey.register() }
         startNetworkMonitor()
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
@@ -49,14 +64,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         updateTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in
             UpdateChecker.shared.checkInBackgroundIfDue()
         }
+
+        if UserDefaults.standard.bool(forKey: "playOnLaunch") { radio.play() }
     }
 
     // MARK: - Clicks
 
-    /// Left-click plays or pauses. Right-click (or Control-click) opens the menu.
+    /// Left-click plays or pauses and right-click (or Control-click) opens the menu,
+    /// unless "Left-Click Opens Menu" swaps them.
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
         let event = NSApp.currentEvent
-        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+        let secondaryClick = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
+        if secondaryClick != UserDefaults.standard.bool(forKey: "leftClickOpensMenu") {
             showMenu()
         } else {
             radio.toggle()
@@ -100,8 +119,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(.separator())
             menu.addItem(headerItem("Earlier"))
             for track in earlier {
-                let item = NSMenuItem(title: track.shortDescription, action: #selector(openPlaylist), keyEquivalent: "")
+                let item = NSMenuItem(title: track.shortDescription, action: #selector(openTrack(_:)), keyEquivalent: "")
+                let title = NSMutableAttributedString(string: timeFormatter.string(from: track.start) + "  ", attributes: [
+                    .foregroundColor: NSColor.secondaryLabelColor,
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
+                ])
+                title.append(NSAttributedString(string: track.shortDescription, attributes: [.font: NSFont.menuFont(ofSize: 0)]))
+                item.attributedTitle = title
                 item.target = self
+                item.representedObject = track
                 item.toolTip = track.album.isEmpty ? nil : track.album
                 menu.addItem(item)
             }
@@ -140,16 +166,34 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let trackName = NSMenuItem(title: "Show Track Name While Playing", action: #selector(toggleTrackName), keyEquivalent: "")
         trackName.state = defaults.bool(forKey: "showTrackInMenuBar") ? .on : .off
 
+        let swapClicks = NSMenuItem(title: "Left-Click Opens Menu", action: #selector(toggleSwapClicks), keyEquivalent: "")
+        swapClicks.state = defaults.bool(forKey: "leftClickOpensMenu") ? .on : .off
+
         submenu.addItem(radioIcon)
         submenu.addItem(logoIcon)
         submenu.addItem(trackName)
+        submenu.addItem(swapClicks)
+        submenu.addItem(.separator())
+
+        submenu.addItem(headerItem("Playback"))
+        let shortcut = NSMenuItem(title: "Play/Pause from Anywhere with ⌥⌘K", action: #selector(toggleGlobalShortcut), keyEquivalent: "")
+        shortcut.state = defaults.bool(forKey: "globalShortcut") ? .on : .off
+        let notify = NSMenuItem(title: "Notify When the Track Changes", action: #selector(toggleTrackNotifications), keyEquivalent: "")
+        notify.state = defaults.bool(forKey: "notifyTrackChanges") ? .on : .off
+        submenu.addItem(shortcut)
+        submenu.addItem(sleepTimerMenuItem())
+        submenu.addItem(notify)
+        submenu.addItem(trackLinkMenuItem())
         submenu.addItem(.separator())
 
         submenu.addItem(headerItem("General"))
         // Read from macOS each time, so it matches System Settings → Login Items.
         let login = NSMenuItem(title: "Open at Login", action: #selector(toggleOpenAtLogin), keyEquivalent: "")
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        let playOnLaunch = NSMenuItem(title: "Start Playing When Opened", action: #selector(togglePlayOnLaunch), keyEquivalent: "")
+        playOnLaunch.state = defaults.bool(forKey: "playOnLaunch") ? .on : .off
         submenu.addItem(login)
+        submenu.addItem(playOnLaunch)
         submenu.addItem(.separator())
 
         submenu.addItem(headerItem("Updates"))
@@ -196,6 +240,174 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             break
         }
         return item
+    }
+
+    private func sleepTimerMenuItem() -> NSMenuItem {
+        let submenu = NSMenu()
+        let off = NSMenuItem(title: "Off", action: #selector(setSleepTimer(_:)), keyEquivalent: "")
+        off.tag = 0
+        off.state = sleepEnds == nil ? .on : .off
+        submenu.addItem(off)
+        submenu.addItem(.separator())
+        for minutes in [15, 30, 60, 90] {
+            let item = NSMenuItem(title: "\(minutes) Minutes", action: #selector(setSleepTimer(_:)), keyEquivalent: "")
+            item.tag = minutes
+            submenu.addItem(item)
+        }
+        for item in submenu.items { item.target = self }
+
+        var title = "Sleep Timer"
+        if let ends = sleepEnds {
+            let left = max(1, Int(ceil(ends.timeIntervalSinceNow / 60)))
+            title = "Sleep Timer: \(left) min left"
+        }
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        return item
+    }
+
+    private enum TrackLink: String, CaseIterable {
+        case appleMusic, spotify, kmhd
+        var title: String {
+            switch self {
+            case .appleMusic: return "Apple Music"
+            case .spotify: return "Spotify"
+            case .kmhd: return "KMHD.org Playlist"
+            }
+        }
+        static var current: TrackLink {
+            TrackLink(rawValue: UserDefaults.standard.string(forKey: "trackLink") ?? "") ?? .appleMusic
+        }
+    }
+
+    private func trackLinkMenuItem() -> NSMenuItem {
+        let submenu = NSMenu()
+        for link in TrackLink.allCases {
+            let item = NSMenuItem(title: link.title, action: #selector(chooseTrackLink(_:)), keyEquivalent: "")
+            item.representedObject = link.rawValue
+            item.state = link == TrackLink.current ? .on : .off
+            item.target = self
+            submenu.addItem(item)
+        }
+        let item = NSMenuItem(title: "Open Earlier Tracks In", action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        return item
+    }
+
+    @objc private func setSleepTimer(_ sender: NSMenuItem) {
+        clearSleepTimer()
+        guard sender.tag > 0 else { return }
+        let seconds = TimeInterval(sender.tag * 60)
+        sleepEnds = Date().addingTimeInterval(seconds)
+        sleepTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+            self?.radio.stop()
+            self?.clearSleepTimer()
+        }
+        // Setting a sleep timer means you want to listen until then.
+        radio.play()
+    }
+
+    private func clearSleepTimer() {
+        sleepTimer?.invalidate()
+        sleepTimer = nil
+        sleepEnds = nil
+    }
+
+    @objc private func chooseTrackLink(_ sender: NSMenuItem) {
+        UserDefaults.standard.set(sender.representedObject as? String, forKey: "trackLink")
+    }
+
+    @objc private func openTrack(_ sender: NSMenuItem) {
+        guard let track = sender.representedObject as? Track else { return openPlaylist() }
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        let term = [track.title, track.artist].filter { !$0.isEmpty }.joined(separator: " ")
+        guard let query = term.addingPercentEncoding(withAllowedCharacters: allowed) else { return openPlaylist() }
+
+        switch TrackLink.current {
+        case .appleMusic:
+            // Opens the Music app; the web page is the fallback.
+            if let url = URL(string: "music://music.apple.com/search?term=\(query)"), NSWorkspace.shared.open(url) { return }
+            NSWorkspace.shared.open(URL(string: "https://music.apple.com/search?term=\(query)")!)
+        case .spotify:
+            if let url = URL(string: "spotify:search:\(query)"),
+               NSWorkspace.shared.urlForApplication(toOpen: url) != nil, NSWorkspace.shared.open(url) { return }
+            NSWorkspace.shared.open(URL(string: "https://open.spotify.com/search/\(query)")!)
+        case .kmhd:
+            openPlaylist()
+        }
+    }
+
+    @objc private func toggleSwapClicks() {
+        let defaults = UserDefaults.standard
+        defaults.set(!defaults.bool(forKey: "leftClickOpensMenu"), forKey: "leftClickOpensMenu")
+        updateStatusBarIcon()
+    }
+
+    @objc private func togglePlayOnLaunch() {
+        let defaults = UserDefaults.standard
+        defaults.set(!defaults.bool(forKey: "playOnLaunch"), forKey: "playOnLaunch")
+    }
+
+    @objc private func toggleGlobalShortcut() {
+        let defaults = UserDefaults.standard
+        let on = !defaults.bool(forKey: "globalShortcut")
+        defaults.set(on, forKey: "globalShortcut")
+        if on {
+            if !hotKey.register() {
+                defaults.set(false, forKey: "globalShortcut")
+                showWarning("⌥⌘K is already taken", "Another app is using ⌥⌘K, so KMHD.menu can't use it.")
+            }
+        } else {
+            hotKey.unregister()
+        }
+    }
+
+    @objc private func toggleTrackNotifications() {
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "notifyTrackChanges") {
+            defaults.set(false, forKey: "notifyTrackChanges")
+            return
+        }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
+            DispatchQueue.main.async {
+                defaults.set(granted, forKey: "notifyTrackChanges")
+                if granted {
+                    self.lastNotifiedTrack = self.tracks.first
+                } else {
+                    self.showWarning("Notifications are off for KMHD.menu",
+                                     "Turn them on in System Settings → Notifications → KMHD.menu, then try again.")
+                }
+            }
+        }
+    }
+
+    private func notifyIfTrackChanged() {
+        guard UserDefaults.standard.bool(forKey: "notifyTrackChanges"), radio.isPlaying,
+              let track = tracks.first, Date() < track.end.addingTimeInterval(120),
+              track != lastNotifiedTrack else { return }
+        lastNotifiedTrack = track
+        let content = UNMutableNotificationContent()
+        content.title = track.title
+        content.body = [track.artist, track.album].filter { !$0.isEmpty }.joined(separator: " · ")
+        // One notification at a time: each new track replaces the last.
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "now-playing", content: content, trigger: nil))
+    }
+
+    /// Show banners even when the menu has just been used and the app counts as active.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner])
+    }
+
+    private func showWarning(_ title: String, _ detail: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.alertStyle = .warning
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     @objc private func chooseRadioIcon() {
@@ -326,6 +538,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self.tracks = fetched
             self.updateStatusTitle()
             self.updateNowPlayingInfo()
+            self.notifyIfTrackChanged()
         }
     }
 
@@ -335,7 +548,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         updateStatusBarIcon()
         updateNowPlayingInfo()
         // Buffering changes call this often; only fetch when playback actually starts.
-        if radio.isPlaying && !wasPlaying { refreshPlaylist() }
+        if radio.isPlaying && !wasPlaying {
+            // Don't announce the track that was already on when you pressed play.
+            lastNotifiedTrack = tracks.first
+            refreshPlaylist()
+        }
+        // Stopping by hand cancels the sleep timer.
+        if !radio.isPlaying { clearSleepTimer() }
         wasPlaying = radio.isPlaying
     }
 
@@ -344,7 +563,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let useLogo = UserDefaults.standard.bool(forKey: "useCustomIcon")
         button.image = StatusIcon.image(useLogo: useLogo, playing: radio.isPlaying)
         button.alphaValue = radio.isBuffering ? 0.5 : 1.0
-        button.toolTip = radio.isPlaying ? "Click to pause KMHD" : "Click to play KMHD"
+        let click = UserDefaults.standard.bool(forKey: "leftClickOpensMenu") ? "Right-click" : "Click"
+        button.toolTip = radio.isPlaying ? "\(click) to pause KMHD" : "\(click) to play KMHD"
         updateStatusTitle()
     }
 
@@ -458,5 +678,48 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         pathMonitor?.cancel()
         playlistTimer?.invalidate()
         updateTimer?.invalidate()
+        sleepTimer?.invalidate()
+        hotKey.unregister()
+    }
+}
+
+/// A system-wide ⌥⌘K that plays or pauses. Carbon hot keys need no Accessibility permission.
+final class GlobalHotKey {
+    private var hotKeyRef: EventHotKeyRef?
+    private var handlerRef: EventHandlerRef?
+    private let action: () -> Void
+
+    init(action: @escaping () -> Void) {
+        self.action = action
+    }
+
+    /// Returns false when another app already holds the shortcut.
+    @discardableResult
+    func register() -> Bool {
+        guard hotKeyRef == nil else { return true }
+        var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, userData in
+            guard let userData = userData else { return noErr }
+            let hotKey = Unmanaged<GlobalHotKey>.fromOpaque(userData).takeUnretainedValue()
+            DispatchQueue.main.async { hotKey.action() }
+            return noErr
+        }, 1, &eventType, context, &handlerRef)
+
+        let id = EventHotKeyID(signature: OSType(0x4B4D_4844), id: 1) // "KMHD"
+        let status = RegisterEventHotKey(UInt32(kVK_ANSI_K), UInt32(cmdKey | optionKey), id,
+                                         GetApplicationEventTarget(), 0, &hotKeyRef)
+        if status != noErr {
+            unregister()
+            return false
+        }
+        return true
+    }
+
+    func unregister() {
+        if let hotKeyRef = hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
+        if let handlerRef = handlerRef { RemoveEventHandler(handlerRef) }
+        hotKeyRef = nil
+        handlerRef = nil
     }
 }
