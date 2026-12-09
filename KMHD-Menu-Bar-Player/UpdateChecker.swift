@@ -77,8 +77,8 @@ final class UpdateChecker {
         check(interactive: false)
     }
 
-    /// Interactive checks show their result in Settings; background checks raise an
-    /// alert once per new version.
+    /// Interactive checks always answer with an alert; background checks only raise
+    /// one when there is a new version, once per version.
     func check(interactive: Bool = true) {
         guard !state.isBusy else { return }
         state = .checking
@@ -97,6 +97,7 @@ final class UpdateChecker {
     private func handle(data: Data?, response: URLResponse?, error: Error?, interactive: Bool) {
         if error != nil {
             state = .failed("Couldn't reach GitHub")
+            if interactive { showProblem("Couldn't check for updates", "KMHD.menu couldn't reach GitHub. Check your connection and try again.") }
             return
         }
 
@@ -107,7 +108,13 @@ final class UpdateChecker {
               let json = json,
               let tag = json["tag_name"] as? String,
               let page = page else {
-            state = status == 404 ? .upToDate : .failed("Couldn't read the latest release")
+            if status == 404 {
+                state = .upToDate
+                if interactive { showUpToDate() }
+            } else {
+                state = .failed("Couldn't read the latest release")
+                if interactive { showProblem("Couldn't check for updates", "GitHub didn't send the latest release. Try again in a few minutes.") }
+            }
             return
         }
 
@@ -116,6 +123,7 @@ final class UpdateChecker {
         let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
         guard version.compare(Self.currentVersion, options: .numeric) == .orderedDescending else {
             state = .upToDate
+            if interactive { showUpToDate() }
             return
         }
 
@@ -128,10 +136,29 @@ final class UpdateChecker {
         let release = Release(version: version, pageURL: page, dmgURL: dmg)
         state = .available(release)
 
-        if !interactive && UserDefaults.standard.string(forKey: notifiedVersionKey) != version {
+        if interactive {
+            promptToInstall(release)
+        } else if UserDefaults.standard.string(forKey: notifiedVersionKey) != version {
             UserDefaults.standard.set(version, forKey: notifiedVersionKey)
             promptToInstall(release)
         }
+    }
+
+    private func showUpToDate() {
+        let alert = NSAlert()
+        alert.messageText = "You're up to date"
+        alert.informativeText = "KMHD.menu \(Self.currentVersion) is the latest version."
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    private func showProblem(_ title: String, _ detail: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.alertStyle = .warning
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     private func promptToInstall(_ release: Release) {
@@ -164,7 +191,10 @@ final class UpdateChecker {
             guard let self = self else { return }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard error == nil, status == 200, let location = location else {
-                DispatchQueue.main.async { self.state = .failed("The download didn't finish") }
+                DispatchQueue.main.async {
+                    self.state = .failed("The download didn't finish")
+                    self.showProblem("The update didn't download", "Try again from the menu, or download it from GitHub.")
+                }
                 return
             }
 
@@ -179,7 +209,10 @@ final class UpdateChecker {
             } catch {
                 try? FileManager.default.removeItem(at: dmg)
                 let message = (error as? UpdateError)?.message ?? "The update couldn't be installed"
-                DispatchQueue.main.async { self.state = .failed(message) }
+                DispatchQueue.main.async {
+                    self.state = .failed(message)
+                    self.showProblem(message, "You can download the new version from GitHub instead.")
+                }
             }
         }.resume()
     }

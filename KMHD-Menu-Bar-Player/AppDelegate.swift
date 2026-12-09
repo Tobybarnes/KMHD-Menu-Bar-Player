@@ -1,6 +1,7 @@
 import Cocoa
 import MediaPlayer
 import Network
+import ServiceManagement
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
@@ -14,11 +15,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var wasPlaying = false
 
     private lazy var aboutController = AboutWindowController()
-    private lazy var settingsController = SettingsWindowController(appDelegate: self)
 
     private let menuWidth: CGFloat = 280
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Opened from the disk image or Downloads: offer to move into Applications first.
+        if AppMover.moveToApplicationsIfNeeded() { return }
+
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
             button.target = self
@@ -111,14 +114,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
-        settingsItem.target = self
-        menu.addItem(settingsItem)
-
-        let updateTitle = UpdateChecker.shared.availableRelease.map { "Install Update \($0.version)…" } ?? "Check for Updates…"
-        let updateItem = NSMenuItem(title: updateTitle, action: #selector(checkForUpdates), keyEquivalent: "")
-        updateItem.target = self
-        menu.addItem(updateItem)
+        menu.addItem(settingsMenuItem())
+        menu.addItem(updateMenuItem())
 
         let aboutItem = NSMenuItem(title: "About KMHD.menu", action: #selector(showAboutWindow), keyEquivalent: "")
         aboutItem.target = self
@@ -128,6 +125,118 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(NSMenuItem(title: "Quit KMHD.menu",
                                 action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+    }
+
+    // MARK: - Settings menu
+
+    /// Settings live in a submenu, so changing one is a click away and there's no window to close.
+    private func settingsMenuItem() -> NSMenuItem {
+        let defaults = UserDefaults.standard
+        let useLogo = defaults.bool(forKey: "useCustomIcon")
+        let submenu = NSMenu()
+
+        submenu.addItem(headerItem("Menu Bar Icon"))
+        let radioIcon = NSMenuItem(title: "Radio", action: #selector(chooseRadioIcon), keyEquivalent: "")
+        radioIcon.image = StatusIcon.image(useLogo: false, playing: false)
+        radioIcon.state = useLogo ? .off : .on
+        let logoIcon = NSMenuItem(title: "KMHD Logo", action: #selector(chooseLogoIcon), keyEquivalent: "")
+        logoIcon.image = StatusIcon.image(useLogo: true, playing: false)
+        logoIcon.state = useLogo ? .on : .off
+        let trackName = NSMenuItem(title: "Show Track Name While Playing", action: #selector(toggleTrackName), keyEquivalent: "")
+        trackName.state = defaults.bool(forKey: "showTrackInMenuBar") ? .on : .off
+
+        submenu.addItem(radioIcon)
+        submenu.addItem(logoIcon)
+        submenu.addItem(trackName)
+        submenu.addItem(.separator())
+
+        // Read from macOS each time, so it matches System Settings → Login Items.
+        let login = NSMenuItem(title: "Open at Login", action: #selector(toggleOpenAtLogin), keyEquivalent: "")
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        let autoUpdate = NSMenuItem(title: "Check for Updates Automatically", action: #selector(toggleAutoUpdate), keyEquivalent: "")
+        autoUpdate.state = UpdateChecker.shared.checksAutomatically ? .on : .off
+
+        submenu.addItem(login)
+        submenu.addItem(autoUpdate)
+        submenu.addItem(.separator())
+
+        let build = UpdateChecker.buildNumber
+        let version = build.isEmpty ? UpdateChecker.currentVersion : "\(UpdateChecker.currentVersion) (build \(build))"
+        let versionItem = NSMenuItem(title: "Version \(version)", action: nil, keyEquivalent: "")
+        versionItem.isEnabled = false
+        submenu.addItem(versionItem)
+
+        for item in submenu.items where item.action != nil { item.target = self }
+
+        let item = NSMenuItem(title: "Settings", action: nil, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+        item.submenu = submenu
+        return item
+    }
+
+    /// Shows what the updater is doing, since there's no Settings window to show it in.
+    private func updateMenuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        item.target = self
+        switch UpdateChecker.shared.state {
+        case .available(let release):
+            item.title = "Install Update \(release.version)…"
+        case .checking:
+            item.title = "Checking for Updates…"
+            item.action = nil
+        case .downloading(let release):
+            item.title = "Downloading \(release.version)…"
+            item.action = nil
+        case .installing:
+            item.title = "Installing Update…"
+            item.action = nil
+        default:
+            break
+        }
+        return item
+    }
+
+    @objc private func chooseRadioIcon() {
+        UserDefaults.standard.set(false, forKey: "useCustomIcon")
+        updateStatusBarIcon()
+    }
+
+    @objc private func chooseLogoIcon() {
+        UserDefaults.standard.set(true, forKey: "useCustomIcon")
+        updateStatusBarIcon()
+    }
+
+    @objc private func toggleTrackName() {
+        let defaults = UserDefaults.standard
+        defaults.set(!defaults.bool(forKey: "showTrackInMenuBar"), forKey: "showTrackInMenuBar")
+        updateStatusBarIcon()
+    }
+
+    @objc private func toggleAutoUpdate() {
+        let checker = UpdateChecker.shared
+        checker.checksAutomatically.toggle()
+        if checker.checksAutomatically { checker.checkInBackgroundIfDue() }
+    }
+
+    @objc private func toggleOpenAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled {
+                try service.unregister()
+            } else {
+                try service.register()
+            }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Couldn't change Open at Login"
+            alert.informativeText = error.localizedDescription
+            alert.alertStyle = .warning
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
+        if service.status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+        }
     }
 
     private func nowPlayingItem(for track: Track) -> NSMenuItem {
@@ -337,14 +446,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if let release = checker.availableRelease {
             checker.install(release)
         } else {
-            // Settings shows the result, so there is no alert to dismiss.
-            showSettings()
             checker.check(interactive: true)
         }
-    }
-
-    @objc func showSettings() {
-        settingsController.show()
     }
 
     // MARK: - Cleanup

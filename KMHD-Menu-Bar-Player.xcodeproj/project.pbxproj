@@ -11,7 +11,7 @@
 		AA000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA000004 /* Assets.xcassets */; };
 		AA0000B1 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000A1 /* main.swift */; };
 		AA0000B2 /* AboutWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000A2 /* AboutWindowController.swift */; };
-		AA0000B3 /* SettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000A3 /* SettingsWindowController.swift */; };
+		AA0000B3 /* AppMover.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000A3 /* AppMover.swift */; };
 		AA0000B4 /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000A4 /* UpdateChecker.swift */; };
 		AA0000B5 /* RadioPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000A5 /* RadioPlayer.swift */; };
 		AA0000B6 /* Playlist.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000A6 /* Playlist.swift */; };
@@ -26,7 +26,7 @@
 		AA000010 /* KMHD.menu.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KMHD.menu.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA0000A1 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		AA0000A2 /* AboutWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutWindowController.swift; sourceTree = "<group>"; };
-		AA0000A3 /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindowController.swift; sourceTree = "<group>"; };
+		AA0000A3 /* AppMover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMover.swift; sourceTree = "<group>"; };
 		AA0000A4 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
 		AA0000A5 /* RadioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioPlayer.swift; sourceTree = "<group>"; };
 		AA0000A6 /* Playlist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Playlist.swift; sourceTree = "<group>"; };
@@ -58,7 +58,7 @@
 				AA000002 /* AppDelegate.swift */,
 				AA0000A1 /* main.swift */,
 				AA0000A2 /* AboutWindowController.swift */,
-				AA0000A3 /* SettingsWindowController.swift */,
+				AA0000A3 /* AppMover.swift */,
 				AA0000A4 /* UpdateChecker.swift */,
 				AA0000A5 /* RadioPlayer.swift */,
 				AA0000A6 /* Playlist.swift */,
@@ -145,7 +145,7 @@
 				AA000001 /* AppDelegate.swift in Sources */,
 				AA0000B1 /* main.swift in Sources */,
 				AA0000B2 /* AboutWindowController.swift in Sources */,
-				AA0000B3 /* SettingsWindowController.swift in Sources */,
+				AA0000B3 /* AppMover.swift in Sources */,
 				AA0000B4 /* UpdateChecker.swift in Sources */,
 				AA0000B5 /* RadioPlayer.swift in Sources */,
 				AA0000B6 /* Playlist.swift in Sources */,
@@ -163,11 +163,11 @@
 				CODE_SIGN_ENTITLEMENTS = "KMHD-Menu-Bar-Player/KMHD_Menu_Bar_Player.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "KMHD-Menu-Bar-Player/Info.plist";
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 2.2;
+				MARKETING_VERSION = 2.3;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.tobybarnes.kmhd-menu-bar-player";
 				PRODUCT_NAME = KMHD.menu;
 				SWIFT_VERSION = 5.0;
@@ -181,11 +181,11 @@
 				CODE_SIGN_ENTITLEMENTS = "KMHD-Menu-Bar-Player/KMHD_Menu_Bar_Player.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "KMHD-Menu-Bar-Player/Info.plist";
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 2.2;
+				MARKETING_VERSION = 2.3;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.tobybarnes.kmhd-menu-bar-player";
 				PRODUCT_NAME = KMHD.menu;
 				SWIFT_VERSION = 5.0;
